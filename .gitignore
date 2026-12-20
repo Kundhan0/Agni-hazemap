@@ -1,0 +1,6 @@
+Agni-HazemapWebsite/project/.env
+FactoryZoneDetector/.venv/
+Agni-HazemapWebsite/project/node_modules/
+Agni-HazemapWebsite/project/dist/
+FactoryZoneDetector/output/
+FactoryZoneDetector/input/uploaded_blueprint.*
