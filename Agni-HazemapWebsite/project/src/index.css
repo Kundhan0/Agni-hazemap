@@ -2,7 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-<<<<<<< HEAD
 :root {
   color-scheme: light;
   scroll-behavior: smooth;
@@ -13,8 +12,6 @@
   -ms-overflow-style: none;
 }
 
-=======
->>>>>>> 4226a2fc2af60b2d940a389d240a11d7054adc4b
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -40,20 +37,17 @@
   to { opacity: 1; transform: translateX(0); }
 }
 
-<<<<<<< HEAD
-=======
+
 @keyframes float {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-8px); }
 }
 
->>>>>>> 4226a2fc2af60b2d940a389d240a11d7054adc4b
 @keyframes pulse-ring {
   0% { transform: scale(0.8); opacity: 0.8; }
   100% { transform: scale(2); opacity: 0; }
 }
 
-<<<<<<< HEAD
 body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -222,27 +216,4 @@ nav[aria-label="Video story shots"] button[aria-pressed="true"] {
     opacity: 1;
     transform: none;
   }
-=======
-html {
-  scroll-behavior: smooth;
-}
-
-body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-
-::-webkit-scrollbar {
-  width: 8px;
-}
-::-webkit-scrollbar-track {
-  background: #f1f5f9;
-}
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
->>>>>>> 4226a2fc2af60b2d940a389d240a11d7054adc4b
 }
