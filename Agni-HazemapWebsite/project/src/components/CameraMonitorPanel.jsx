@@ -1,9 +1,53 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useEffect, useRef, useState } from 'react';
-import { Activity, AlertTriangle, Camera, Flame, Loader2, ShieldAlert, Video, VideoOff } from 'lucide-react';
+import { Activity, AlertTriangle, Box, Camera, Flame, Loader2, ShieldAlert, Smartphone, Video, VideoOff } from 'lucide-react';
 import { agniApiUrl } from '@/lib/agniClient';
 
-function drawVisionBoxes(ctx, dets = [], tracks = []) {
+const SCREEN_CLASSES = new Set(['cell phone', 'tv', 'laptop', 'monitor']);
+
+function boxIoU(b1, b2) {
+    const x1 = Math.max(b1[0], b2[0]);
+    const y1 = Math.max(b1[1], b2[1]);
+    const x2 = Math.min(b1[2], b2[2]);
+    const y2 = Math.min(b1[3], b2[3]);
+    const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+    const a1 = Math.max(0, b1[2] - b1[0]) * Math.max(0, b1[3] - b1[1]);
+    const a2 = Math.max(0, b2[2] - b2[0]) * Math.max(0, b2[3] - b2[1]);
+    return inter / Math.max(a1 + a2 - inter, 1e-6);
+}
+
+function isInsideExpanded(inner, outer, pad = 0.15) {
+    const cx = (inner[0] + inner[2]) / 2;
+    const cy = (inner[1] + inner[3]) / 2;
+    const ow = Math.max(1, outer[2] - outer[0]);
+    const oh = Math.max(1, outer[3] - outer[1]);
+    return (
+        cx >= outer[0] - ow * pad &&
+        cx <= outer[2] + ow * pad &&
+        cy >= outer[1] - oh * pad &&
+        cy <= outer[3] + oh * pad
+    );
+}
+
+function findMatchingScreen(fireBox, cocoObjects = []) {
+    if (!Array.isArray(fireBox) || fireBox.length < 4) return null;
+    for (const obj of cocoObjects) {
+        if (!SCREEN_CLASSES.has(String(obj.class_name || '').toLowerCase())) continue;
+        if (!Array.isArray(obj.bbox) || obj.bbox.length < 4) continue;
+        if (boxIoU(fireBox, obj.bbox) > 0.10 || isInsideExpanded(fireBox, obj.bbox, 0.15)) {
+            return obj.class_name;
+        }
+    }
+    return null;
+}
+
+function drawVisionBoxes(ctx, dets = [], tracks = [], activities = []) {
+    const actByTrack = new Map();
+    for (const a of activities) {
+        if (a.track_id !== undefined && a.track_id !== null && a.activity) {
+            actByTrack.set(String(a.track_id), String(a.activity).replaceAll('_', ' '));
+        }
+    }
     const items = tracks.length > 0 ? tracks : dets;
     for (const item of items) {
         const box = item.bbox || item.bounding_box;
@@ -13,8 +57,9 @@ function drawVisionBoxes(ctx, dets = [], tracks = []) {
         const h = Math.max(1, y2 - y1);
         const labelBase = item.class_name || item.label || item.object_label || 'object';
         const tid = item.track_id !== undefined && item.track_id !== null ? ` #${item.track_id}` : '';
+        const action = (item.track_id !== undefined && actByTrack.get(String(item.track_id))) ? ` · ${actByTrack.get(String(item.track_id))}` : '';
         const conf = typeof item.confidence === 'number' ? ` ${Math.round(item.confidence * 100)}%` : '';
-        const text = `${labelBase}${tid}${conf}`;
+        const text = `${labelBase}${tid}${action}${conf}`;
 
         ctx.strokeStyle = '#06b6d4';
         ctx.lineWidth = 2.5;
@@ -30,7 +75,37 @@ function drawVisionBoxes(ctx, dets = [], tracks = []) {
     }
 }
 
-function drawFireBoxes(ctx, dets = []) {
+function drawCocoBoxes(ctx, objs = []) {
+    for (const obj of objs) {
+        const box = obj.bbox;
+        if (!Array.isArray(box) || box.length < 4) continue;
+        const [x1, y1, x2, y2] = box;
+        const w = Math.max(1, x2 - x1);
+        const h = Math.max(1, y2 - y1);
+        const isScreen = SCREEN_CLASSES.has(String(obj.class_name || '').toLowerCase());
+        const conf = typeof obj.confidence === 'number' ? ` ${Math.round(obj.confidence * 100)}%` : '';
+        const text = `${obj.class_name}${conf}`;
+
+        ctx.strokeStyle = isScreen ? '#a855f7' : '#8b5cf6';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x1, y1, w, h);
+
+        ctx.font = '600 12px Inter, system-ui, sans-serif';
+        const tw = ctx.measureText(text).width + 10;
+        const ly = Math.max(18, y1);
+        ctx.fillStyle = isScreen ? 'rgba(147, 51, 234, 0.92)' : 'rgba(109, 40, 217, 0.88)';
+        ctx.fillRect(x1, ly - 18, tw, 18);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(text, x1 + 5, ly - 5);
+    }
+}
+
+function drawFireBoxes(ctx, dets = [], cocoObjects = []) {
+    let suppressedCount = 0;
+    let activeFire = false;
+    let activeSmoke = false;
+    let suppressedScreen = null;
+
     for (const d of dets) {
         const box = d.bounding_box || d.bbox;
         if (!Array.isArray(box) || box.length < 4) continue;
@@ -39,6 +114,32 @@ function drawFireBoxes(ctx, dets = []) {
         const h = Math.max(1, y2 - y1);
         const cls = String(d.class_name || d.event_type || 'fire').toLowerCase();
         const isSmoke = cls.includes('smoke');
+        const screenLabel = findMatchingScreen(box, cocoObjects);
+
+        if (screenLabel) {
+            suppressedCount += 1;
+            suppressedScreen = screenLabel;
+            ctx.save();
+            ctx.setLineDash([8, 5]);
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(x1, y1, w, h);
+            ctx.restore();
+
+            const text = `VIDEO ON ${screenLabel.toUpperCase()} — NO ALERT`;
+            ctx.font = '700 11px Inter, system-ui, sans-serif';
+            const tw = ctx.measureText(text).width + 10;
+            const ly = Math.max(18, y1);
+            ctx.fillStyle = 'rgba(217, 119, 6, 0.94)';
+            ctx.fillRect(x1, ly - 18, tw, 18);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(text, x1 + 5, ly - 5);
+            continue;
+        }
+
+        if (isSmoke) activeSmoke = true;
+        else activeFire = true;
+
         const stroke = isSmoke ? '#f97316' : '#dc2626';
         const bg = isSmoke ? 'rgba(249, 115, 22, 0.92)' : 'rgba(220, 38, 38, 0.92)';
         const conf = typeof d.confidence === 'number' ? ` ${Math.round(d.confidence * 100)}%` : '';
@@ -56,10 +157,13 @@ function drawFireBoxes(ctx, dets = []) {
         ctx.fillStyle = '#ffffff';
         ctx.fillText(text, x1 + 5, ly - 5);
     }
+
+    return { suppressedCount, suppressedScreen, activeFire, activeSmoke };
 }
 
 function fireBadgeClass(state = '') {
     const s = String(state).toUpperCase();
+    if (s.includes('SCREEN')) return 'bg-violet-100 text-violet-800 border-violet-200';
     if (s.includes('FIRE')) return 'bg-red-100 text-red-700 border-red-200';
     if (s.includes('SMOKE') || s.includes('THERMAL')) return 'bg-orange-100 text-orange-700 border-orange-200';
     if (s.includes('DEGRADED') || s === 'UNKNOWN') return 'bg-amber-100 text-amber-800 border-amber-200';
@@ -69,6 +173,7 @@ function fireBadgeClass(state = '') {
 export default function CameraMonitorPanel({ active, onClose }) {
     const [mode, setMode] = useState('webcam'); // 'webcam' | 'gateway'
     const [enableVision, setEnableVision] = useState(true);
+    const [enableObjects, setEnableObjects] = useState(true);
     const [enableFire, setEnableFire] = useState(true);
 
     const [webcamReady, setWebcamReady] = useState(false);
@@ -78,8 +183,8 @@ export default function CameraMonitorPanel({ active, onClose }) {
     const [gwSnapshotUrl, setGwSnapshotUrl] = useState(null);
     const [gwError, setGwError] = useState(null);
 
-    const [visionStats, setVisionStats] = useState({ count: 0, tracks: 0, ms: null, activities: [] });
-    const [fireStats, setFireStats] = useState({ state: 'IDLE', dets: 0, maxConf: 0, ms: null, fire: false, smoke: false });
+    const [visionStats, setVisionStats] = useState({ count: 0, tracks: 0, objects: 0, ms: null, activities: [] });
+    const [fireStats, setFireStats] = useState({ state: 'IDLE', dets: 0, maxConf: 0, ms: null, fire: false, smoke: false, screen: null });
 
     const videoRef = useRef(null);
     const overlayRef = useRef(null);
@@ -87,9 +192,11 @@ export default function CameraMonitorPanel({ active, onClose }) {
     const streamRef = useRef(null);
     const runningRef = useRef(false);
     const visionRef = useRef(enableVision);
+    const objectsRef = useRef(enableObjects);
     const fireRef = useRef(enableFire);
 
     useEffect(() => { visionRef.current = enableVision; }, [enableVision]);
+    useEffect(() => { objectsRef.current = enableObjects; }, [enableObjects]);
     useEffect(() => { fireRef.current = enableFire; }, [enableFire]);
 
     // Load registered Vision AI cameras whenever panel opens
@@ -167,7 +274,7 @@ export default function CameraMonitorPanel({ active, onClose }) {
                         const fd = new FormData();
                         fd.append('file', blob, 'webcam.jpg');
                         fd.append('camera_id', 'WEBCAM_LIVE');
-                        fd.append('conf', '0.30');
+                        fd.append('conf', '0.50');
                         return fetch(`${agniApiUrl}/api/v1/vision/detections/image`, { method: 'POST', body: fd })
                             .then((r) => (r.ok ? r.json() : null))
                             .then((data) => ({ data, ms: Math.round(performance.now() - tV0) }))
@@ -194,34 +301,45 @@ export default function CameraMonitorPanel({ active, onClose }) {
                 const octx = canvas.getContext('2d');
                 octx.clearRect(0, 0, vw, vh);
 
+                let cocoObjects = [];
                 if (vRes?.data) {
                     const dets = Array.isArray(vRes.data.detections) ? vRes.data.detections : [];
                     const tracks = Array.isArray(vRes.data.tracks) ? vRes.data.tracks : [];
                     const acts = Array.isArray(vRes.data.activities) ? vRes.data.activities : [];
-                    drawVisionBoxes(octx, dets, tracks);
+                    cocoObjects = Array.isArray(vRes.data.coco_objects) ? vRes.data.coco_objects : [];
+                    drawVisionBoxes(octx, dets, tracks, acts);
+                    if (objectsRef.current && cocoObjects.length > 0) {
+                        drawCocoBoxes(octx, cocoObjects);
+                    }
                     setVisionStats({
                         count: dets.length,
                         tracks: tracks.length,
+                        objects: cocoObjects.length,
                         ms: vRes.data.latency_ms ? Math.round(vRes.data.latency_ms) : vRes.ms,
-                        activities: acts.slice(0, 4).map((a) => `${a.object_label || 'person'}: ${a.activity}`).filter(Boolean),
+                        activities: acts.slice(0, 4).map((a) => `${a.object_label || 'person'}: ${String(a.activity || '').replaceAll('_', ' ')}`).filter(Boolean),
                     });
                 } else if (!doVision) {
-                    setVisionStats({ count: 0, tracks: 0, ms: null, activities: [] });
+                    setVisionStats({ count: 0, tracks: 0, objects: 0, ms: null, activities: [] });
                 }
 
                 if (fRes?.data) {
                     const fdets = Array.isArray(fRes.data.detections) ? fRes.data.detections : [];
-                    drawFireBoxes(octx, fdets);
+                    const fCheck = drawFireBoxes(octx, fdets, cocoObjects);
+                    let displayState = fRes.data.safety_state || 'NORMAL';
+                    if (fCheck.suppressedCount > 0 && !fCheck.activeFire && !fCheck.activeSmoke) {
+                        displayState = `SCREEN VIDEO (${fCheck.suppressedScreen || 'phone'}) — NO ALERT`;
+                    }
                     setFireStats({
-                        state: fRes.data.safety_state || 'NORMAL',
+                        state: displayState,
                         dets: fdets.length,
                         maxConf: Math.round((fRes.data.max_confidence || 0) * 100),
                         ms: fRes.ms,
-                        fire: Boolean(fRes.data.fire_detected),
-                        smoke: Boolean(fRes.data.smoke_detected),
+                        fire: fCheck.activeFire,
+                        smoke: fCheck.activeSmoke,
+                        screen: fCheck.suppressedScreen,
                     });
                 } else if (!doFire) {
-                    setFireStats({ state: 'PAUSED', dets: 0, maxConf: 0, ms: null, fire: false, smoke: false });
+                    setFireStats({ state: 'PAUSED', dets: 0, maxConf: 0, ms: null, fire: false, smoke: false, screen: null });
                 }
 
                 await new Promise((r) => setTimeout(r, 150));
@@ -358,6 +476,12 @@ export default function CameraMonitorPanel({ active, onClose }) {
                             }),
                             _jsxs("button", {
                                 type: "button",
+                                onClick: () => setEnableObjects((v) => !v),
+                                className: `inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${enableObjects ? 'bg-violet-100 text-violet-800' : 'bg-slate-100 text-slate-500'}`,
+                                children: [_jsx(Box, { className: "h-3 w-3" }), " Objects"],
+                            }),
+                            _jsxs("button", {
+                                type: "button",
                                 onClick: () => setEnableFire((v) => !v),
                                 className: `inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${enableFire ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-500'}`,
                                 children: [_jsx(Flame, { className: "h-3 w-3" }), " Fire AI"],
@@ -466,16 +590,16 @@ export default function CameraMonitorPanel({ active, onClose }) {
                                 className: "inline-flex items-center gap-1.5 rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 font-semibold text-cyan-800",
                                 children: [
                                     _jsx(Activity, { className: "h-3 w-3" }),
-                                    "Vision: ", visionStats.count, " obj / ", visionStats.tracks, " tracks",
+                                    "Vision: ", visionStats.tracks, " tracks · ", visionStats.objects, " objs",
                                     visionStats.ms !== null ? ` · ${visionStats.ms} ms` : '',
                                 ],
                             }),
                             _jsxs("span", {
                                 className: `inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold ${fireBadgeClass(fireStats.state)}`,
                                 children: [
-                                    _jsx(Flame, { className: "h-3 w-3" }),
+                                    fireStats.screen ? _jsx(Smartphone, { className: "h-3 w-3" }) : _jsx(Flame, { className: "h-3 w-3" }),
                                     "Fire AI: ", String(fireStats.state).replaceAll('_', ' '),
-                                    fireStats.dets > 0 ? ` (${fireStats.maxConf}%)` : '',
+                                    !fireStats.screen && fireStats.dets > 0 ? ` (${fireStats.maxConf}%)` : '',
                                     fireStats.ms !== null ? ` · ${fireStats.ms} ms` : '',
                                 ],
                             }),
