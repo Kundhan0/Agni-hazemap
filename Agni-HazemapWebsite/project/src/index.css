@@ -217,3 +217,77 @@ nav[aria-label="Video story shots"] button[aria-pressed="true"] {
     transform: none;
   }
 }
+
+#incident-story .scroll-video-slide {
+  min-height: min(100svh, 52rem);
+}
+
+@media (max-height: 820px) {
+  #incident-story .scroll-video-slide {
+    align-items: flex-start;
+    padding-top: 5.5rem;
+    padding-bottom: 7rem;
+  }
+
+  #incident-story .scroll-video-slide > div > div {
+    padding-top: 1.5rem;
+    padding-bottom: 1.5rem;
+  }
+}
+
+@media (max-width: 640px) {
+  #incident-story .scroll-video-slide {
+    align-items: center;
+    padding: 6rem 1rem 9rem;
+    min-height: min(100svh, 44rem);
+  }
+
+  #incident-story .scroll-video-slide > div > div {
+    padding: 1rem;
+    border-radius: 1.5rem;
+  }
+
+  #incident-story .scroll-video-slide h1 {
+    font-size: clamp(2rem, 9.5vw, 2.75rem);
+  }
+
+  #incident-story .scroll-video-slide h2 {
+    font-size: clamp(1.5rem, 7vw, 2rem);
+  }
+
+  #incident-story .scroll-video-slide .eyebrow {
+    font-size: 0.62rem;
+  }
+
+  #incident-story .scroll-video-slide .text-base {
+    font-size: 0.9375rem;
+  }
+
+  #incident-story .scroll-video-slide .mt-8 {
+    margin-top: 1.5rem;
+  }
+
+  #incident-story .scroll-video-slide .mt-7 {
+    margin-top: 1.25rem;
+  }
+
+  #incident-story .scroll-video-slide .mt-6 {
+    margin-top: 1rem;
+  }
+
+  #incident-story .scroll-video-slide .mt-5 {
+    margin-top: 0.75rem;
+  }
+
+  #incident-story .scroll-video-slide p.text-\[10px\] {
+    display: none;
+  }
+
+  nav[aria-label="Video story shots"] button {
+    min-height: 2.75rem;
+  }
+
+  nav[aria-label="Video story shots"] {
+    top: calc(min(100svh, 44rem) - 4.625rem);
+  }
+}
